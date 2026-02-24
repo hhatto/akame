@@ -18,7 +18,7 @@ struct RedisVersion {
     patch: usize,
 }
 
-fn get_version(conn: &redis::Connection) -> Option<RedisVersion> {
+fn get_version(conn: &mut redis::Connection) -> Option<RedisVersion> {
     let info: InfoDict = redis::cmd("INFO")
         .arg("server")
         .query(conn)
@@ -47,14 +47,14 @@ struct RedisSlowlog {
     client_name: String, // support by Redis 4.0 or greater
 }
 
-fn get_slowlogs(conn: &redis::Connection, num: usize, version: usize) -> Vec<RedisSlowlog> {
+fn get_slowlogs(conn: &mut redis::Connection, num: usize, version: usize) -> Vec<RedisSlowlog> {
     let mut slowlogs: Vec<RedisSlowlog> = vec![];
     let raw_slowlogs: Vec<redis::Value> = redis::cmd("SLOWLOG")
         .arg("GET")
         .arg(format!("{}", num))
         .query(conn)
         .expect("fail slowlog command");
-    for raw_slowlog in raw_slowlogs.iter() {
+    for raw_slowlog in raw_slowlogs.into_iter() {
         let slowlog = if version >= 4 {
             let s: (u64, u64, u64, Vec<String>, String, String) =
                 FromRedisValue::from_redis_value(raw_slowlog).unwrap();
@@ -87,10 +87,10 @@ fn get_slowlogs(conn: &redis::Connection, num: usize, version: usize) -> Vec<Red
 
 fn main() {
     let client = redis::Client::open("redis://127.0.0.1").expect("fail connect redis");
-    let conn = client
+    let mut conn = client
         .get_connection()
         .expect("fail to get redis connection");
-    let redis_version = get_version(&conn);
+    let redis_version = get_version(&mut conn);
     match redis_version {
         Some(ref v) => println!("redis version: {}.{}.{}", v.major, v.minor, v.patch),
         None => println!("redis version: unknown"),
@@ -103,7 +103,7 @@ fn main() {
 
     let mut all_slowlogs: HashMap<u64, RedisSlowlog> = HashMap::new();
     loop {
-        let slowlogs = get_slowlogs(&conn, 100, redis_version_major);
+        let slowlogs = get_slowlogs(&mut conn, 100, redis_version_major);
         for slowlog in slowlogs {
             if !all_slowlogs.contains_key(&slowlog.id) {
                 let ndt = NaiveDateTime::from_timestamp_opt(slowlog.timestamp as i64, 0);
